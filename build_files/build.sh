@@ -12,8 +12,27 @@ cp -avf "/ctx/system_files"/. /
 # List of rpmfusion packages can be found here:
 # https://mirrors.rpmfusion.org/mirrorlist?path=free/fedora/updates/43/x86_64/repoview/index.html&protocol=https&redirect=1
 
-# this installs a package from fedora repos
-dnf5 install -y tmux
+# Brave Origin, from Brave's official RPM repository
+# https://brave.com/origin/linux/
+#
+# Brave installs into /opt/brave.com. On Aurora, /opt is a symlink to /var/opt,
+# and /var is not shipped by image updates. So, like rpm-ostree does for layered
+# packages, move the files into /usr/lib/opt (part of the image) and let
+# systemd-tmpfiles link /var/opt/brave.com back to it at boot.
+mkdir -p /var/opt
+curl -fsSLo /etc/yum.repos.d/brave-browser.repo \
+    https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo
+dnf5 install -y brave-origin
+mkdir -p /usr/lib/opt
+mv /var/opt/brave.com /usr/lib/opt/brave.com
+# The files no longer match the paths in the RPM database, so tell the
+# rechunker to keep them in a layer of their own (smaller Brave updates).
+# https://coreos.github.io/rpm-ostree/build-chunked-oci
+setfattr -n user.component -v brave-origin /usr/lib/opt/brave.com
+echo 'L /var/opt/brave.com - - - - /usr/lib/opt/brave.com' \
+    > /usr/lib/tmpfiles.d/brave-origin.conf
+# Leave the repo disabled on the final image: updates come from image rebuilds
+sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/brave-browser.repo
 
 # Use a COPR Example:
 #
@@ -23,5 +42,5 @@ dnf5 install -y tmux
 # dnf5 -y copr disable ublue-os/staging
 
 #### Example for enabling a System Unit File
-
-systemctl enable podman.socket
+#
+# systemctl enable podman.socket
