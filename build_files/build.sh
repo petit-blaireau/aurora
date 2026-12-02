@@ -44,3 +44,31 @@ sed -i 's/^enabled=1/enabled=0/' /etc/yum.repos.d/brave-browser.repo
 #### Example for enabling a System Unit File
 #
 # systemctl enable podman.socket
+
+### Signature verification for this image
+# CI signs every image with cosign (see .github/workflows/build.yml). Ship the
+# public key and a policy that requires that signature, so that a system
+# rebased to ostree-image-signed:docker://ghcr.io/petit-blaireau/aurora:latest
+# refuses any update that is not signed with our key.
+IMAGE_REPO="ghcr.io/petit-blaireau/aurora"
+KEY_PATH="/usr/lib/pki/containers/petit-blaireau-aurora.pub"
+install -Dm644 /ctx/cosign.pub "${KEY_PATH}"
+
+# Tell container tools to fetch the cosign signature stored next to the image
+mkdir -p /etc/containers/registries.d
+cat > /etc/containers/registries.d/petit-blaireau-aurora.yaml <<EOF
+docker:
+  ${IMAGE_REPO}:
+    use-sigstore-attachments: true
+EOF
+
+# Add our repository to the policy shipped by the base image
+POLICY=/usr/share/containers/policy.json
+jq --arg repo "${IMAGE_REPO}" --arg key "${KEY_PATH}" \
+    '.transports.docker[$repo] = [{
+        type: "sigstoreSigned",
+        keyPath: $key,
+        signedIdentity: {type: "matchRepository"}
+    }]' "${POLICY}" > /tmp/policy.json
+mv /tmp/policy.json "${POLICY}"
+chmod 644 "${POLICY}"
